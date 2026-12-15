@@ -24,7 +24,7 @@ class GrapheneMeshMetadata(PrecomputedMeshMetadata):
 
   @property
   def initial_mesh_cloudpath(self):
-    mesh_meta = self.info.get("mesh_metadata", {})
+    mesh_meta = self.meta.info.get("mesh_metadata", {})
     return mesh_meta.get(
       "initial_mesh_path", 
       self.meta.join(self.cloudpath, self.mesh_path, self.sharded_mesh_dir)
@@ -32,7 +32,7 @@ class GrapheneMeshMetadata(PrecomputedMeshMetadata):
 
   @property
   def dynamic_mesh_cloudpath(self):
-    mesh_meta = self.info.get("mesh_metadata", {})
+    mesh_meta = self.meta.info.get("mesh_metadata", {})
     return mesh_meta.get(
       "dynamic_mesh_path", 
       self.meta.join(self.cloudpath, self.mesh_path, self.unsharded_mesh_dir)
