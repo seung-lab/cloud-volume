@@ -1,8 +1,24 @@
 from ...precomputed.mesh import PrecomputedMeshMetadata
 
+import re
+
+from cloudfiles import CloudFile
+
 class GrapheneMeshMetadata(PrecomputedMeshMetadata):
   def sharding(self, layer_id):
     return self.info['sharding'][str(layer_id)]
+
+  def fetch_info(self):
+    if "mesh_metadata" in self.meta.info:
+      mesh_path = self.meta.info["mesh_metadata"]["initial_mesh_path"]
+      mesh_path = re.sub(r"/initial$", "", mesh_path)
+
+      info = CloudFile(self.meta.join(mesh_path, 'info')).get_json()
+      if not info:
+        return self.default_info()
+      return info
+
+    return super().fetch_info()
 
   @property
   def initial_mesh_cloudpath(self):
