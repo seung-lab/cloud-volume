@@ -13,6 +13,8 @@ class GrapheneMeshMetadata(PrecomputedMeshMetadata):
       mesh_path = self.meta.info["mesh_metadata"]["initial_mesh_path"]
       mesh_path = re.sub(r"/initial$", "", mesh_path)
 
+      # Note: This is skipping caching, which is not great. We are
+      # also guessing at the correct mesh path.
       info = CloudFile(self.meta.join(mesh_path, 'info')).get_json()
       if not info:
         return self.default_info()
