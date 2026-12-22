@@ -1,11 +1,12 @@
-import queue as Queue
 from functools import partial
+import os
+import queue as Queue
 import threading
 import time
 
 from tqdm import tqdm
 
-DEFAULT_THREADS = 20
+DEFAULT_THREADS = int(os.environ.get("CLOUDVOLUME_NUM_THREADS", 20))
 
 class ThreadedQueue(object):
   """Grant threaded task processing to any derived class."""
