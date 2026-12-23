@@ -9,7 +9,7 @@ class GrapheneMeshMetadata(PrecomputedMeshMetadata):
     return self.info['sharding'][str(layer_id)]
 
   def fetch_info(self):
-    if "mesh_metadata" in self.meta.info:
+    if "initial_mesh_path" in self.meta.info.get("mesh_metadata", {}):
       mesh_path = self.meta.info["mesh_metadata"]["initial_mesh_path"]
       mesh_path = re.sub(r"/initial$", "", mesh_path)
 
