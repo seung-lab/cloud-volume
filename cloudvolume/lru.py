@@ -24,6 +24,8 @@ class DoublyLinkedListIterator:
     self.reverse = reverse
   def next(self):
     return self.__next__()
+  def __iter__(self):
+    return self
   def __next__(self):
     if self.reverse:
       if self.node.prev is not None:
