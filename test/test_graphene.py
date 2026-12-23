@@ -511,3 +511,43 @@ def test_graphene_mesh_get_graphene_sharded(cv_graphene_sharded):
   assert(ccs==21)
 
 
+class FakeGrapheneMeta:
+  """Minimal stand-in for GrapheneMetadata, no network access."""
+  def __init__(self, info):
+    self.info = info
+    self.cloudpath = "gs://bucket/dataset"
+
+  def join(self, *paths):
+    return posixpath.join(*paths)
+
+def test_graphene_mesh_metadata_without_initial_mesh_path():
+  # mesh_metadata can exist without initial_mesh_path,
+  # e.g. MICrONS datastacks. See issue #717.
+  from cloudvolume.datasource.graphene.mesh.metadata import GrapheneMeshMetadata
+
+  meta = FakeGrapheneMeta({ "mesh_metadata": {} })
+  mesh_meta = GrapheneMeshMetadata(meta, cache=None)
+  assert mesh_meta.info == mesh_meta.default_info()
+
+  meta = FakeGrapheneMeta({ "mesh_metadata": { "dynamic_mesh_path": "gs://bucket/dyn" } })
+  mesh_meta = GrapheneMeshMetadata(meta, cache=None)
+  assert mesh_meta.info == mesh_meta.default_info()
+
+def test_graphene_mesh_metadata_with_initial_mesh_path(monkeypatch):
+  from cloudvolume.datasource.graphene.mesh import metadata
+
+  requested = []
+  class FakeCloudFile:
+    def __init__(self, path):
+      requested.append(path)
+    def get_json(self):
+      return { "@type": "neuroglancer_legacy_mesh", "sentinel": True }
+
+  monkeypatch.setattr(metadata, "CloudFile", FakeCloudFile)
+
+  meta = FakeGrapheneMeta({
+    "mesh_metadata": { "initial_mesh_path": "gs://bucket/meshes/initial" }
+  })
+  mesh_meta = metadata.GrapheneMeshMetadata(meta, cache=None)
+  assert mesh_meta.info["sentinel"] is True
+  assert requested == [ "gs://bucket/meshes/info" ]
