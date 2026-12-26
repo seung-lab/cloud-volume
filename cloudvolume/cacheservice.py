@@ -23,6 +23,8 @@ DIRECTORY_CACHE = {}
 def no_compression_ext(list_dir:str):
   global DIRECTORY_CACHE
 
+  list_dir = os.path.normpath(list_dir)
+
   try:
     last_modified = os.stat(list_dir).st_mtime
 
@@ -179,13 +181,28 @@ class CacheService(object):
       return
     os.remove(path)
 
+  def _invalidate_directory_cache(self, dirs=None):
+    global DIRECTORY_CACHE
+    if dirs is None:
+      root = os.path.normpath(self.path)
+      prefix = root + os.sep
+      for key in [k for k in DIRECTORY_CACHE if k == root or k.startswith(prefix)]:
+        DIRECTORY_CACHE.pop(key, None)
+    else:
+      for d in dirs:
+        DIRECTORY_CACHE.pop(os.path.normpath(d), None)
+
   def delete(self, filenames):
     filenames = toiter(filenames)
 
+    touched_dirs = set()
     for filename in filenames:
       path = os.path.join(self.path, filename)
       if os.path.exists(path):
         os.remove(path)
+        touched_dirs.add(os.path.dirname(path))
+
+    self._invalidate_directory_cache(touched_dirs)
 
   def flush(self, preserve=None):
     """
@@ -201,16 +218,15 @@ class CacheService(object):
     
     Return: void
     """
-    global DIRECTORY_CACHE
     self.cloudfiles().clear_locks()
 
-    DIRECTORY_CACHE.pop(self.path, None)
-
     if not os.path.exists(self.path):
+      self._invalidate_directory_cache()
       return
 
     if preserve is None:
       shutil.rmtree(self.path)
+      self._invalidate_directory_cache()
       return
 
     for mip in self.meta.available_mips:
@@ -218,12 +234,15 @@ class CacheService(object):
       mip_path = os.path.join(self.path, self.meta.key(mip))
 
       if not os.path.exists(mip_path):
+        self._invalidate_directory_cache([mip_path])
         continue
 
       for filename in os.listdir(mip_path):
         bbox = Bbox.from_filename(filename)
         if not Bbox.intersects(preserve_mip, bbox):
           os.remove(os.path.join(mip_path, filename))
+
+      self._invalidate_directory_cache([mip_path])
 
   # flush_cache_region seems like it could be tacked on
   # as a flag to delete, but there are reasons not
@@ -247,10 +266,8 @@ class CacheService(object):
     
     Return: void
     """
-    global DIRECTORY_CACHE
-    DIRECTORY_CACHE.pop(self.path, None)
-
     if not os.path.exists(self.path):
+      self._invalidate_directory_cache()
       return
   
     cur_mip = self.config.mip
@@ -261,6 +278,7 @@ class CacheService(object):
     for mip in mips:
       mip_path = os.path.join(self.path, self.meta.key(mip))
       if not os.path.exists(mip_path):
+        self._invalidate_directory_cache([mip_path])
         continue
 
       region_mip = self.meta.bbox_to_mip(region, mip=0, to_mip=mip)
@@ -268,6 +286,8 @@ class CacheService(object):
         bbox = Bbox.from_filename(filename)
         if Bbox.intersects(region, bbox):
           os.remove(os.path.join(mip_path, filename))
+
+      self._invalidate_directory_cache([mip_path])
 
   def check_info_validity(self):
     """
@@ -566,6 +586,12 @@ class CacheService(object):
         compress=compress,
         raw=True
       )
+      touched_dirs = {
+        os.path.join(self.path, os.path.dirname(frag['path']))
+        for frag in remote_fragments
+        if frag['content'] is not None
+      }
+      self._invalidate_directory_cache(touched_dirs)
 
     remote_fragments_dict = {}
     while remote_fragments:
@@ -599,8 +625,6 @@ class CacheService(object):
 
   def put(self, files, progress=None, compress=None, compress_level=None):
     """files: [ (filename, content) ]"""
-    global DIRECTORY_CACHE
-
     if progress is None:
       progress = self.config.progress
 
@@ -610,7 +634,13 @@ class CacheService(object):
     if compress is None:
       compress = self.config.compress
 
-    DIRECTORY_CACHE.pop(self.path, None)
+    if isinstance(files, list):
+      touched_dirs = {
+        os.path.join(self.path, os.path.dirname(f['path'] if isinstance(f, dict) else f[0]))
+        for f in files
+      }
+    else:
+      touched_dirs = None
     
     save_location = 'file://' + self.path
     progress = 'to Cache' if progress else None
@@ -625,6 +655,7 @@ class CacheService(object):
       compression_level=compress_level,
       parallel=self.config.parallel,
     )
+    self._invalidate_directory_cache(touched_dirs)
 
   def compute_data_locations(self, cloudpaths):
     if not self.enabled:
