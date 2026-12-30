@@ -117,10 +117,13 @@ def transfer_unsharded_to_sharded(
   from cloudvolume import CloudVolume
 
   cv = create_destination(source, cloudpath, mip, encoding, update_info)
-  cv.image.to_sharded(mip=mip)
+  mip = cv.mip
+  # an existing shard layout must be kept: files already
+  # written with it can't be read using a different one
+  if not cv.image.is_sharded(mip):
+    cv.image.to_sharded(mip=mip)
   if update_info:
     cv.commit_info()
-  mip = cv.mip
 
   src_encoding = source.meta.encoding(mip)
   dest_encoding = cv.meta.encoding(mip)

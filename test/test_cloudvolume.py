@@ -1673,6 +1673,48 @@ def test_transfer():
   with pytest.raises(Exception):
     dcv.image.transfer_to("n5://file:///tmp/removeme/n5transfer.", dcv.bounds, 0)
 
+@pytest.mark.parametrize("update_info", (True, False))
+@pytest.mark.parametrize("data_encoding", ("raw", "gzip"))
+def test_transfer_keeps_existing_sharding(tmp_path, data_encoding, update_info):
+  img = np.random.randint(1, 255, size=(128,128,64), dtype=np.uint8)
+  cv = CloudVolume.from_numpy(
+    img, vol_path=f"file://{tmp_path}/src",
+    chunk_size=(32,32,32), layer_type="image"
+  )
+
+  # 4 shards of 2x2x2 chunks. to_sharded would pick a single shard.
+  sharding = {
+    "@type": "neuroglancer_uint64_sharded_v1",
+    "hash": "identity",
+    "preshift_bits": 3,
+    "minishard_bits": 0,
+    "shard_bits": 2,
+    "minishard_index_encoding": "gzip",
+    "data_encoding": data_encoding,
+  }
+  info = copy.deepcopy(cv.info)
+  info["scales"][0]["sharding"] = sharding
+
+  dest_path = f"file://{tmp_path}/dest"
+  dcv = CloudVolume(dest_path, info=info)
+  dcv.commit_info()
+
+  assert tuple(dcv.image.shard_shape(0)) == (64,64,64)
+
+  # one transfer per shard, as in a distributed job
+  for x, y in ((0,0), (64,0), (0,64), (64,64)):
+    cv.image.transfer_to(
+      dest_path, Bbox((x,y,0), (x+64,y+64,64)),
+      mip=0, sharded=True, update_info=update_info
+    )
+
+  dcv = CloudVolume(dest_path)
+  assert dcv.scale["sharding"] == sharding
+
+  shards = [ x for x in os.listdir(f"{tmp_path}/dest/{dcv.key}") if ".shard" in x ]
+  assert len(shards) == 4
+  assert np.all(dcv[:][...,0] == img)
+
 def test_transfer_lossy():
   # Bbox version
   delete_layer()
