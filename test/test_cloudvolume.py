@@ -1624,6 +1624,57 @@ def test_delete_black_uploads():
     ls = os.listdir('/tmp/removeme/layer/1_1_1/')
     assert len(ls) == 64
 
+@pytest.mark.parametrize("labeled", [
+  (slice(64,128), slice(64,128), slice(0,64)), # first blank chunk is full size
+  (slice(0,192), slice(0,64), slice(0,64)), # first blank chunk is an edge chunk
+])
+def test_sharded_blank_edge_chunks(tmp_path, monkeypatch, labeled):
+  size = (200, 200, 100) # not a multiple of the chunk size
+  chunk_size = (64, 64, 64)
+
+  info = CloudVolume.create_new_info(
+    num_channels=1, layer_type="image", data_type="uint8",
+    encoding="raw", resolution=(1,1,1), voxel_offset=(0,0,0),
+    volume_size=size, chunk_size=chunk_size,
+  )
+  info["scales"][0]["sharding"] = {
+    "@type": "neuroglancer_uint64_sharded_v1",
+    "hash": "identity",
+    "preshift_bits": 9,
+    "minishard_bits": 0,
+    "shard_bits": 0,
+    "minishard_index_encoding": "gzip",
+    "data_encoding": "gzip",
+  }
+  cv = CloudVolume(f"file://{tmp_path}/layer", info=info)
+  cv.commit_info()
+
+  img = np.zeros(size + (1,), dtype=np.uint8, order="F")
+  img[labeled] = 5
+
+  blank_shapes = []
+  encode = chunks.encode
+  def counting_encode(chunk, *args, **kwargs):
+    if not np.any(chunk):
+      blank_shapes.append(chunk.shape)
+    return encode(chunk, *args, **kwargs)
+  monkeypatch.setattr(chunks, "encode", counting_encode)
+
+  encoded = cv.image.make_shard_chunks(img, cv.bounds, mip=0)
+  assert len(encoded) == 4 * 4 * 2
+
+  gpts, morton_codes = cv.image.morton_codes(cv.bounds, mip=0)
+  for gpt, code in zip(gpts, morton_codes):
+    minpt = np.array(gpt) * chunk_size
+    shape = np.minimum(minpt + chunk_size, size) - minpt
+    assert len(encoded[code]) == np.prod(shape)
+
+  # blank chunks are encoded once for each shape (2 per axis), not once each
+  assert len(blank_shapes) == len(set(blank_shapes)) == 8
+
+  cv[:] = img
+  assert np.array_equal(cv[:], img)
+
 def test_transfer():
   # Bbox version
   delete_layer()
