@@ -788,7 +788,9 @@ class PrecomputedImageSource(ImageSourceInterface):
         num_threads=self.meta.config.codec_threads,
       )
 
-    bg_encoded = None
+    # Blank chunks are encoded once per shape since chunks
+    # at the edge of the volume can be smaller than chunk_size.
+    bg_encoded = {}
 
     labels = {}
     pt_anchor = gpts[0] * chunk_size
@@ -807,11 +809,10 @@ class PrecomputedImageSource(ImageSourceInterface):
       else:
         if testfn(chunk):
           labels[morton_code] = encodefn(chunk)
-        elif bg_encoded is not None:
-          labels[morton_code] = bg_encoded
         else:
-          bg_encoded = encodefn(chunk)
-          labels[morton_code] = bg_encoded
+          if chunk.shape not in bg_encoded:
+            bg_encoded[chunk.shape] = encodefn(chunk)
+          labels[morton_code] = bg_encoded[chunk.shape]
 
     return labels
 
